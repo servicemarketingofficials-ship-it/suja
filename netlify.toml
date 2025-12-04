@@ -1,0 +1,12 @@
+[build]
+  command = "npm run build"
+  publish = "out"
+
+[build.environment]
+  NEXT_PUBLIC_SUPABASE_URL = "https://yfkvkwtzvwprcdhsxegl.supabase.co"
+  NEXT_PUBLIC_SUPABASE_ANON_KEY = "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6Inlma3Zrd3R6dndwcmNkaHN4ZWdsIiwicm9sZSI6ImFub24iLCJpYXQiOjE3NjE1MTEyNDMsImV4cCI6MjA3NzA4NzI0M30.whP1HPcOfW5MRM2i10rrq0qxszEK7S2_TZX1lPVrS-A"
+
+[[redirects]]
+  from = "/*"
+  to = "/index.html"
+  status = 200

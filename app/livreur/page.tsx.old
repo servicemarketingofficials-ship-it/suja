@@ -1,0 +1,276 @@
+'use client';
+
+import { useEffect, useState } from 'react';
+import { useRouter } from 'next/navigation';
+import { supabase, Order, Delivery } from '@/lib/supabase';
+import { Button } from '@/components/ui/button';
+import { Card, CardContent } from '@/components/ui/card';
+import { Badge } from '@/components/ui/badge';
+import { LogOut, RefreshCw, MapPin, Phone, Navigation, Camera, CheckCircle } from 'lucide-react';
+import { getTimeSince } from '@/lib/utils/time';
+import { Input } from '@/components/ui/input';
+import { Label } from '@/components/ui/label';
+
+type OrderWithDelivery = Order & {
+  deliveries: Delivery[];
+};
+
+export default function LivreurPage() {
+  const router = useRouter();
+  const [user, setUser] = useState<any>(null);
+  const [orders, setOrders] = useState<OrderWithDelivery[]>([]);
+  const [loading, setLoading] = useState(true);
+
+  useEffect(() => {
+    const storedUser = localStorage.getItem('suja-user');
+    if (!storedUser) {
+      router.push('/login');
+      return;
+    }
+
+    const userData = JSON.parse(storedUser);
+    if (userData.role !== 'LIVREUR') {
+      router.push('/login');
+      return;
+    }
+
+    setUser(userData);
+    fetchOrders(userData.id);
+
+    const interval = setInterval(() => fetchOrders(userData.id), 10000);
+    return () => clearInterval(interval);
+  }, [router]);
+
+  const fetchOrders = async (userId: string) => {
+    const { data: courier } = await supabase
+      .from('couriers')
+      .select('id')
+      .eq('user_id', userId)
+      .maybeSingle();
+
+    if (!courier) {
+      setLoading(false);
+      return;
+    }
+
+    const { data } = await supabase
+      .from('orders')
+      .select(`
+        *,
+        deliveries (*)
+      `)
+      .eq('assigned_courier_id', courier.id)
+      .in('status', ['EN_LIVRAISON', 'LIVRE'])
+      .order('created_at', { ascending: false });
+
+    if (data) {
+      setOrders(data as any);
+    }
+    setLoading(false);
+  };
+
+  const handleStartDelivery = async (orderId: string) => {
+    const order = orders.find((o) => o.id === orderId);
+    if (!order || !order.deliveries[0]) return;
+
+    await supabase
+      .from('deliveries')
+      .update({ started_at: new Date().toISOString() })
+      .eq('id', order.deliveries[0].id);
+
+    fetchOrders(user.id);
+  };
+
+  const handleMarkDelivered = async (orderId: string) => {
+    const order = orders.find((o) => o.id === orderId);
+    if (!order || !order.deliveries[0]) return;
+
+    await supabase
+      .from('orders')
+      .update({ status: 'LIVRE', updated_at: new Date().toISOString() })
+      .eq('id', orderId);
+
+    await supabase
+      .from('deliveries')
+      .update({ delivered_at: new Date().toISOString() })
+      .eq('id', order.deliveries[0].id);
+
+    await supabase.from('status_logs').insert({
+      order_id: orderId,
+      from_status: 'EN_LIVRAISON',
+      to_status: 'LIVRE',
+      changed_by_user_id: user?.id,
+      note: 'Livré par le livreur',
+    });
+
+    fetchOrders(user.id);
+  };
+
+  const handleMarkPaid = async (orderId: string, amount: number) => {
+    const order = orders.find((o) => o.id === orderId);
+    if (!order || !order.deliveries[0]) return;
+
+    await supabase
+      .from('orders')
+      .update({ payment_status: 'PAID' })
+      .eq('id', orderId);
+
+    await supabase
+      .from('deliveries')
+      .update({ amount_collected: amount })
+      .eq('id', order.deliveries[0].id);
+
+    fetchOrders(user.id);
+  };
+
+  const handleLogout = () => {
+    localStorage.removeItem('suja-user');
+    router.push('/');
+  };
+
+  if (!user) return null;
+
+  return (
+    <div className="min-h-screen dark-wood-bg">
+      <header className="bg-card border-b border-border sticky top-0 z-10">
+        <div className="container mx-auto px-4 py-4">
+          <div className="flex items-center justify-between">
+            <div>
+              <h1 className="text-2xl font-display text-primary">
+                Mes Livraisons
+              </h1>
+              <p className="text-sm text-muted-foreground">
+                {user.full_name}
+              </p>
+            </div>
+            <div className="flex gap-2">
+              <Button variant="outline" size="sm" onClick={() => fetchOrders(user.id)}>
+                <RefreshCw className="h-4 w-4" />
+              </Button>
+              <Button variant="outline" onClick={handleLogout} className="gap-2">
+                <LogOut className="h-4 w-4" />
+              </Button>
+            </div>
+          </div>
+        </div>
+      </header>
+
+      <main className="container mx-auto px-4 py-8">
+        {loading ? (
+          <p className="text-center text-muted-foreground">Chargement...</p>
+        ) : orders.length === 0 ? (
+          <div className="text-center py-12">
+            <p className="text-muted-foreground">Aucune livraison assignée</p>
+          </div>
+        ) : (
+          <div className="space-y-4">
+            {orders.map((order) => {
+              const delivery = order.deliveries[0];
+              const isStarted = delivery?.started_at;
+              const isDelivered = order.status === 'LIVRE';
+              const isPaid = order.payment_status === 'PAID';
+
+              return (
+                <Card key={order.id} className="overflow-hidden">
+                  <div className={`h-2 ${isDelivered ? 'bg-green-500' : 'bg-blue-500'}`} />
+                  <CardContent className="p-6 space-y-4">
+                    <div className="flex items-start justify-between">
+                      <div>
+                        <h3 className="font-bold text-xl">#{order.order_number}</h3>
+                        <div className="flex items-center gap-2 text-sm text-muted-foreground mt-1">
+                          {getTimeSince(order.created_at)}
+                        </div>
+                      </div>
+                      <Badge className={isDelivered ? 'bg-green-500' : 'bg-blue-500'}>
+                        {isDelivered ? '✓ Livré' : 'En cours'}
+                      </Badge>
+                    </div>
+
+                    <div className="space-y-3 border-t pt-4">
+                      <div className="flex items-center gap-3">
+                        <Phone className="h-5 w-5 text-primary" />
+                        <div>
+                          <p className="font-semibold">{order.customer_name}</p>
+                          <a href={`tel:${order.customer_phone}`} className="text-sm text-primary hover:underline">
+                            {order.customer_phone}
+                          </a>
+                        </div>
+                      </div>
+
+                      {order.address && (
+                        <div className="flex items-start gap-3">
+                          <MapPin className="h-5 w-5 text-primary mt-0.5" />
+                          <div className="flex-1">
+                            <p className="text-sm">{order.address}</p>
+                            {order.maps_url && (
+                              <a
+                                href={order.maps_url}
+                                target="_blank"
+                                rel="noopener noreferrer"
+                                className="inline-flex items-center gap-1 text-sm text-primary hover:underline mt-1"
+                              >
+                                <Navigation className="h-3 w-3" />
+                                Ouvrir dans Maps
+                              </a>
+                            )}
+                          </div>
+                        </div>
+                      )}
+
+                      <div className="flex items-center justify-between p-4 bg-muted rounded-lg">
+                        <span className="text-sm font-medium">Montant à encaisser:</span>
+                        <span className="text-xl font-bold text-primary">
+                          {(order.total / 100).toFixed(2)} MAD
+                        </span>
+                      </div>
+                    </div>
+
+                    {!isDelivered && (
+                      <div className="flex gap-2 pt-4">
+                        {!isStarted ? (
+                          <Button
+                            onClick={() => handleStartDelivery(order.id)}
+                            className="flex-1"
+                          >
+                            🚗 Démarrer la livraison
+                          </Button>
+                        ) : (
+                          <Button
+                            onClick={() => handleMarkDelivered(order.id)}
+                            className="flex-1"
+                            variant="default"
+                          >
+                            <CheckCircle className="mr-2 h-4 w-4" />
+                            Marquer livré
+                          </Button>
+                        )}
+                      </div>
+                    )}
+
+                    {isDelivered && !isPaid && (
+                      <Button
+                        onClick={() => handleMarkPaid(order.id, order.total / 100)}
+                        className="w-full"
+                        variant="outline"
+                      >
+                        💰 Confirmer paiement reçu
+                      </Button>
+                    )}
+
+                    {isPaid && (
+                      <div className="text-center p-3 bg-green-50 dark:bg-green-900/20 rounded">
+                        <p className="text-sm font-semibold text-green-700 dark:text-green-400">
+                          ✅ Paiement confirmé
+                        </p>
+                      </div>
+                    )}
+                  </CardContent>
+                </Card>
+              );
+            })}
+          </div>
+        )}
+      </main>
+    </div>
+  );
+}

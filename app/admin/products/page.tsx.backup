@@ -1,0 +1,451 @@
+'use client';
+
+import { useEffect, useState } from 'react';
+import { useRouter } from 'next/navigation';
+import { supabase, Product, Category } from '@/lib/supabase';
+import { Button } from '@/components/ui/button';
+import { Card, CardContent } from '@/components/ui/card';
+import { Input } from '@/components/ui/input';
+import { Label } from '@/components/ui/label';
+import { Textarea } from '@/components/ui/textarea';
+import { Switch } from '@/components/ui/switch';
+import { Badge } from '@/components/ui/badge';
+import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/ui/dialog';
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
+import { LogOut, Plus, Pencil, Trash2, Check, X, Upload } from 'lucide-react';
+import { AdminSidebar } from '@/components/AdminSidebar';
+import Image from 'next/image';
+
+export default function AdminProductsPage() {
+  const router = useRouter();
+  const [user, setUser] = useState<any>(null);
+  const [products, setProducts] = useState<Product[]>([]);
+  const [categories, setCategories] = useState<Category[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [dialogOpen, setDialogOpen] = useState(false);
+  const [editingProduct, setEditingProduct] = useState<Product | null>(null);
+  const [uploadingImage, setUploadingImage] = useState(false);
+
+  const [formData, setFormData] = useState({
+    name_fr: '',
+    name_en: '',
+    name_nl: '',
+    name_ar: '',
+    description_fr: '',
+    description_en: '',
+    description_nl: '',
+    description_ar: '',
+    price: '',
+    category_id: '',
+    image_url: '',
+    is_available: true,
+    is_featured: false,
+    allergens: [] as string[],
+  });
+
+  useEffect(() => {
+    const storedUser = localStorage.getItem('suja-user');
+    if (!storedUser) {
+      router.push('/login');
+      return;
+    }
+
+    const userData = JSON.parse(storedUser);
+    if (userData.role !== 'ADMIN') {
+      router.push('/login');
+      return;
+    }
+
+    setUser(userData);
+    fetchData();
+  }, [router]);
+
+  const fetchData = async () => {
+    setLoading(true);
+    const [productsData, categoriesData] = await Promise.all([
+      supabase.from('products').select('*').order('created_at', { ascending: false }),
+      supabase.from('categories').select('*').order('sort_order'),
+    ]);
+
+    if (productsData.data) setProducts(productsData.data);
+    if (categoriesData.data) setCategories(categoriesData.data);
+    setLoading(false);
+  };
+
+  const handleOpenDialog = (product?: Product) => {
+    if (product) {
+      setEditingProduct(product);
+      setFormData({
+        name_fr: product.name_json.fr,
+        name_en: product.name_json.en,
+        name_nl: product.name_json.nl,
+        name_ar: product.name_json.ar,
+        description_fr: product.description_json.fr,
+        description_en: product.description_json.en,
+        description_nl: product.description_json.nl,
+        description_ar: product.description_json.ar,
+        price: (product.price / 100).toString(),
+        category_id: product.category_id,
+        image_url: product.image_url,
+        is_available: product.is_available,
+        is_featured: product.is_featured,
+        allergens: product.allergens || [],
+      });
+    } else {
+      setEditingProduct(null);
+      setFormData({
+        name_fr: '',
+        name_en: '',
+        name_nl: '',
+        name_ar: '',
+        description_fr: '',
+        description_en: '',
+        description_nl: '',
+        description_ar: '',
+        price: '',
+        category_id: '',
+        image_url: '',
+        is_available: true,
+        is_featured: false,
+        allergens: [],
+      });
+    }
+    setDialogOpen(true);
+  };
+
+  const handleSave = async () => {
+    const productData = {
+      name_json: {
+        fr: formData.name_fr,
+        en: formData.name_en,
+        nl: formData.name_nl,
+        ar: formData.name_ar,
+      },
+      description_json: {
+        fr: formData.description_fr,
+        en: formData.description_en,
+        nl: formData.description_nl,
+        ar: formData.description_ar,
+      },
+      price: Math.round(parseFloat(formData.price) * 100),
+      category_id: formData.category_id,
+      image_url: formData.image_url,
+      is_available: formData.is_available,
+      is_featured: formData.is_featured,
+      allergens: formData.allergens,
+      slug: formData.name_en.toLowerCase().replace(/\s+/g, '-'),
+    };
+
+    if (editingProduct) {
+      await supabase
+        .from('products')
+        .update({ ...productData, updated_at: new Date().toISOString() })
+        .eq('id', editingProduct.id);
+    } else {
+      await supabase.from('products').insert(productData);
+    }
+
+    setDialogOpen(false);
+    fetchData();
+  };
+
+  const handleDelete = async (id: string) => {
+    if (!confirm('Êtes-vous sûr de vouloir supprimer ce produit ?')) return;
+    await supabase.from('products').delete().eq('id', id);
+    fetchData();
+  };
+
+  const handleImageUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+
+    setUploadingImage(true);
+    try {
+      const formData = new FormData();
+      formData.append('file', file);
+      formData.append('type', 'product');
+
+      const response = await fetch('/api/upload', {
+        method: 'POST',
+        body: formData,
+      });
+
+      const data = await response.json();
+
+      if (data.success) {
+        setFormData((prev) => ({ ...prev, image_url: data.url }));
+      } else {
+        alert(data.error || 'Upload failed');
+      }
+    } catch (error) {
+      console.error('Upload error:', error);
+      alert('Upload failed');
+    } finally {
+      setUploadingImage(false);
+    }
+  };
+
+  const handleLogout = () => {
+    localStorage.removeItem('suja-user');
+    router.push('/');
+  };
+
+  if (!user) return null;
+
+  return (
+    <div className="flex h-screen">
+      <AdminSidebar />
+      <div className="flex-1 flex flex-col overflow-hidden">
+        <header className="bg-card border-b border-border">
+        <div className="container mx-auto px-4 py-4">
+          <div className="flex items-center justify-between">
+            <div>
+              <h1 className="text-2xl font-display text-primary">Gestion des Produits</h1>
+              <p className="text-sm text-muted-foreground">{user.full_name}</p>
+            </div>
+            <div className="flex gap-2">
+              <Button onClick={() => handleOpenDialog()} className="gap-2">
+                <Plus className="h-4 w-4" />
+                Nouveau produit
+              </Button>
+              <Button variant="outline" onClick={() => router.push('/admin/dashboard')}>
+                Dashboard
+              </Button>
+              <Button variant="outline" onClick={handleLogout} className="gap-2">
+                <LogOut className="h-4 w-4" />
+              </Button>
+            </div>
+          </div>
+        </div>
+      </header>
+
+        <main className="flex-1 overflow-auto">
+          <div className="container mx-auto px-4 py-8">
+        {loading ? (
+          <p className="text-center text-muted-foreground">Chargement...</p>
+        ) : (
+          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
+            {products.map((product) => (
+              <Card key={product.id}>
+                <div className="relative h-48">
+                  <Image
+                    src={product.image_url}
+                    alt={product.name_json.fr}
+                    fill
+                    className="object-cover rounded-t-lg"
+                  />
+                  <div className="absolute top-2 right-2 flex gap-2">
+                    {product.is_featured && (
+                      <Badge className="bg-yellow-500">⭐ Featured</Badge>
+                    )}
+                    {!product.is_available && (
+                      <Badge variant="destructive">Stock épuisé</Badge>
+                    )}
+                  </div>
+                </div>
+                <CardContent className="p-4 space-y-3">
+                  <div>
+                    <h3 className="font-semibold text-lg">{product.name_json.fr}</h3>
+                    <p className="text-sm text-muted-foreground line-clamp-2">
+                      {product.description_json.fr}
+                    </p>
+                  </div>
+                  <div className="flex items-center justify-between">
+                    <span className="text-lg font-bold text-primary">
+                      {(product.price / 100).toFixed(2)} MAD
+                    </span>
+                    <div className="flex gap-2">
+                      <Button
+                        size="sm"
+                        variant="outline"
+                        onClick={() => handleOpenDialog(product)}
+                      >
+                        <Pencil className="h-3 w-3" />
+                      </Button>
+                      <Button
+                        size="sm"
+                        variant="destructive"
+                        onClick={() => handleDelete(product.id)}
+                      >
+                        <Trash2 className="h-3 w-3" />
+                      </Button>
+                    </div>
+                  </div>
+                </CardContent>
+              </Card>
+            ))}
+          </div>
+        )}
+          </div>
+        </main>
+
+        <Dialog open={dialogOpen} onOpenChange={setDialogOpen}>
+        <DialogContent className="max-w-2xl max-h-[90vh] overflow-y-auto">
+          <DialogHeader>
+            <DialogTitle>
+              {editingProduct ? 'Modifier le produit' : 'Nouveau produit'}
+            </DialogTitle>
+          </DialogHeader>
+          <div className="space-y-6">
+            <div className="grid grid-cols-2 gap-4">
+              <div>
+                <Label>Nom (Français)</Label>
+                <Input
+                  value={formData.name_fr}
+                  onChange={(e) => setFormData({ ...formData, name_fr: e.target.value })}
+                />
+              </div>
+              <div>
+                <Label>Name (English)</Label>
+                <Input
+                  value={formData.name_en}
+                  onChange={(e) => setFormData({ ...formData, name_en: e.target.value })}
+                />
+              </div>
+              <div>
+                <Label>Naam (Nederlands)</Label>
+                <Input
+                  value={formData.name_nl}
+                  onChange={(e) => setFormData({ ...formData, name_nl: e.target.value })}
+                />
+              </div>
+              <div>
+                <Label>الاسم (العربية)</Label>
+                <Input
+                  value={formData.name_ar}
+                  onChange={(e) => setFormData({ ...formData, name_ar: e.target.value })}
+                />
+              </div>
+            </div>
+
+            <div className="grid grid-cols-2 gap-4">
+              <div>
+                <Label>Prix (MAD)</Label>
+                <Input
+                  type="number"
+                  step="0.01"
+                  value={formData.price}
+                  onChange={(e) => setFormData({ ...formData, price: e.target.value })}
+                />
+              </div>
+              <div>
+                <Label>Catégorie</Label>
+                <Select value={formData.category_id} onValueChange={(v) => setFormData({ ...formData, category_id: v })}>
+                  <SelectTrigger>
+                    <SelectValue placeholder="Choisir une catégorie" />
+                  </SelectTrigger>
+                  <SelectContent>
+                    {categories.map((cat) => (
+                      <SelectItem key={cat.id} value={cat.id}>
+                        {cat.name_json.fr}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              </div>
+            </div>
+
+            <div>
+              <Label>Image du produit</Label>
+              <div className="space-y-3">
+                <div className="flex gap-2">
+                  <Input
+                    value={formData.image_url}
+                    onChange={(e) => setFormData({ ...formData, image_url: e.target.value })}
+                    placeholder="URL de l'image ou téléchargez ci-dessous"
+                  />
+                  <Button
+                    type="button"
+                    variant="outline"
+                    onClick={() => document.getElementById('image-upload')?.click()}
+                    disabled={uploadingImage}
+                    className="gap-2"
+                  >
+                    {uploadingImage ? (
+                      <>
+                        <span className="animate-spin">⏳</span>
+                        Upload...
+                      </>
+                    ) : (
+                      <>
+                        <Upload className="h-4 w-4" />
+                        Upload
+                      </>
+                    )}
+                  </Button>
+                  <input
+                    id="image-upload"
+                    type="file"
+                    accept="image/jpeg,image/jpg,image/png,image/webp"
+                    onChange={handleImageUpload}
+                    className="hidden"
+                  />
+                </div>
+                {formData.image_url && (
+                  <div className="relative h-32 w-full rounded-lg overflow-hidden border">
+                    <Image
+                      src={formData.image_url}
+                      alt="Preview"
+                      fill
+                      className="object-cover"
+                    />
+                  </div>
+                )}
+              </div>
+            </div>
+
+            <div className="grid grid-cols-2 gap-4">
+              <div>
+                <Label>Description (Français)</Label>
+                <Textarea
+                  value={formData.description_fr}
+                  onChange={(e) => setFormData({ ...formData, description_fr: e.target.value })}
+                  rows={3}
+                />
+              </div>
+              <div>
+                <Label>Description (English)</Label>
+                <Textarea
+                  value={formData.description_en}
+                  onChange={(e) => setFormData({ ...formData, description_en: e.target.value })}
+                  rows={3}
+                />
+              </div>
+            </div>
+
+            <div className="flex items-center gap-6">
+              <div className="flex items-center gap-2">
+                <Switch
+                  checked={formData.is_available}
+                  onCheckedChange={(v) => setFormData({ ...formData, is_available: v })}
+                />
+                <Label>Disponible</Label>
+              </div>
+              <div className="flex items-center gap-2">
+                <Switch
+                  checked={formData.is_featured}
+                  onCheckedChange={(v) => setFormData({ ...formData, is_featured: v })}
+                />
+                <Label>Produit vedette</Label>
+              </div>
+            </div>
+
+            <div className="flex gap-2">
+              <Button onClick={handleSave} className="flex-1 gap-2">
+                <Check className="h-4 w-4" />
+                Enregistrer
+              </Button>
+              <Button variant="outline" onClick={() => setDialogOpen(false)} className="gap-2">
+                <X className="h-4 w-4" />
+                Annuler
+              </Button>
+            </div>
+          </div>
+        </DialogContent>
+      </Dialog>
+          </div>
+        </main>
+      </div>
+    </div>
+  );
+}

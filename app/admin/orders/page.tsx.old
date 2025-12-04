@@ -1,0 +1,280 @@
+'use client';
+
+import { useEffect, useState } from 'react';
+import { useRouter } from 'next/navigation';
+import { supabase, Order, Courier } from '@/lib/supabase';
+import { Button } from '@/components/ui/button';
+import { OrderCard } from '@/components/admin/OrderCard';
+import { AdminSidebar } from '@/components/AdminSidebar';
+import { LogOut } from 'lucide-react';
+import {
+  Dialog,
+  DialogContent,
+  DialogHeader,
+  DialogTitle,
+} from '@/components/ui/dialog';
+import { Label } from '@/components/ui/label';
+import { Textarea } from '@/components/ui/textarea';
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
+import { generateWhatsAppLink, generateCourierAssignmentMessage } from '@/lib/utils/whatsapp';
+
+export default function AdminOrdersPage() {
+  const router = useRouter();
+  const [user, setUser] = useState<any>(null);
+  const [orders, setOrders] = useState<Order[]>([]);
+  const [couriers, setCouriers] = useState<Courier[]>([]);
+  const [loading, setLoading] = useState(true);
+
+  const [cancelDialog, setCancelDialog] = useState<{ open: boolean; orderId: string | null }>({
+    open: false,
+    orderId: null,
+  });
+  const [cancelReason, setCancelReason] = useState({ category: '', detail: '' });
+
+  const [assignDialog, setAssignDialog] = useState<{ open: boolean; orderId: string | null }>({
+    open: false,
+    orderId: null,
+  });
+  const [selectedCourier, setSelectedCourier] = useState<string>('');
+
+  useEffect(() => {
+    const storedUser = localStorage.getItem('suja-user');
+    if (!storedUser) {
+      router.push('/login');
+      return;
+    }
+
+    const userData = JSON.parse(storedUser);
+    if (userData.role !== 'ADMIN' && userData.role !== 'CAISSE') {
+      router.push('/login');
+      return;
+    }
+
+    setUser(userData);
+    fetchData();
+  }, [router]);
+
+  const fetchData = async () => {
+    setLoading(true);
+    const { data: ordersData } = await supabase
+      .from('orders')
+      .select('*')
+      .order('created_at', { ascending: false })
+      .limit(50);
+
+    const { data: couriersData } = await supabase
+      .from('couriers')
+      .select('*, users!inner(full_name, whatsapp_number)')
+      .eq('is_active', true);
+
+    if (ordersData) setOrders(ordersData);
+    if (couriersData) setCouriers(couriersData as any);
+    setLoading(false);
+  };
+
+  const handleStatusChange = async (orderId: string, newStatus: Order['status']) => {
+    const order = orders.find((o) => o.id === orderId);
+    if (!order) return;
+
+    const { error } = await supabase
+      .from('orders')
+      .update({ status: newStatus, updated_at: new Date().toISOString() })
+      .eq('id', orderId);
+
+    if (!error) {
+      await supabase.from('status_logs').insert({
+        order_id: orderId,
+        from_status: order.status,
+        to_status: newStatus,
+        changed_by_user_id: user.id,
+      });
+
+      fetchData();
+    }
+  };
+
+  const handleAssignCourier = (orderId: string) => {
+    setAssignDialog({ open: true, orderId });
+  };
+
+  const confirmAssignCourier = async () => {
+    if (!assignDialog.orderId || !selectedCourier) return;
+
+    const order = orders.find((o) => o.id === assignDialog.orderId);
+    const courier = couriers.find((c) => c.id === selectedCourier);
+    if (!order || !courier) return;
+
+    await handleStatusChange(assignDialog.orderId, 'EN_LIVRAISON');
+
+    await supabase.from('deliveries').insert({
+      order_id: assignDialog.orderId,
+      courier_id: selectedCourier,
+    });
+
+    await supabase
+      .from('orders')
+      .update({ assigned_courier_id: selectedCourier })
+      .eq('id', assignDialog.orderId);
+
+    const { data: items } = await supabase
+      .from('order_items')
+      .select('*, products(*)')
+      .eq('order_id', assignDialog.orderId);
+
+    if (items) {
+      const courierUser = (courier as any).users;
+      const message = generateCourierAssignmentMessage(
+        order,
+        items.map((i: any) => ({ product: i.products, quantity: i.quantity })),
+        courierUser.full_name
+      );
+      const whatsappLink = generateWhatsAppLink(courierUser.whatsapp_number, message);
+      window.open(whatsappLink, '_blank');
+    }
+
+    setAssignDialog({ open: false, orderId: null });
+    setSelectedCourier('');
+    fetchData();
+  };
+
+  const handleCancel = (orderId: string) => {
+    setCancelDialog({ open: true, orderId });
+  };
+
+  const confirmCancel = async () => {
+    if (!cancelDialog.orderId || !cancelReason.category) return;
+
+    await handleStatusChange(cancelDialog.orderId, 'ANNULE');
+
+    await supabase.from('cancellations').insert({
+      order_id: cancelDialog.orderId,
+      cancelled_by_user_id: user.id,
+      reason_category: cancelReason.category,
+      reason_detail: cancelReason.detail || null,
+    });
+
+    setCancelDialog({ open: false, orderId: null });
+    setCancelReason({ category: '', detail: '' });
+    fetchData();
+  };
+
+  const handleLogout = () => {
+    localStorage.removeItem('suja-user');
+    router.push('/');
+  };
+
+  if (!user) return null;
+
+  return (
+    <div className="flex h-screen">
+      <AdminSidebar />
+      <div className="flex-1 flex flex-col overflow-hidden">
+        <header className="bg-card border-b border-border">
+          <div className="container mx-auto px-4 py-4">
+            <div className="flex items-center justify-between">
+              <div>
+                <h1 className="text-2xl font-display text-primary">
+                  Gestion des Commandes
+                </h1>
+                <p className="text-sm text-muted-foreground">
+                  {user.full_name} ({user.role})
+                </p>
+            </div>
+            <Button variant="outline" onClick={handleLogout} className="gap-2">
+              <LogOut className="h-4 w-4" />
+              Déconnexion
+            </Button>
+          </div>
+        </div>
+      </header>
+
+        <main className="flex-1 overflow-auto">
+          <div className="container mx-auto px-4 py-8">
+            {loading ? (
+              <p className="text-center text-muted-foreground">Chargement...</p>
+            ) : (
+              <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
+                {orders.map((order) => (
+                  <OrderCard
+                    key={order.id}
+                    order={order}
+                    onStatusChange={handleStatusChange}
+                    onAssignCourier={handleAssignCourier}
+                    onCancel={handleCancel}
+                  />
+                ))}
+              </div>
+            )}
+          </div>
+        </main>
+
+      <Dialog open={cancelDialog.open} onOpenChange={(open) => setCancelDialog({ open, orderId: null })}>
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>Annuler la commande</DialogTitle>
+          </DialogHeader>
+          <div className="space-y-4">
+            <div>
+              <Label>Raison</Label>
+              <Select
+                value={cancelReason.category}
+                onValueChange={(value) => setCancelReason({ ...cancelReason, category: value })}
+              >
+                <SelectTrigger>
+                  <SelectValue placeholder="Sélectionner une raison" />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="CLIENT_REQUEST">Demande du client</SelectItem>
+                  <SelectItem value="OUT_OF_STOCK">Rupture de stock</SelectItem>
+                  <SelectItem value="WRONG_ADDRESS">Adresse incorrecte</SelectItem>
+                  <SelectItem value="NO_ANSWER">Pas de réponse</SelectItem>
+                  <SelectItem value="OTHER">Autre</SelectItem>
+                </SelectContent>
+              </Select>
+            </div>
+            <div>
+              <Label>Détails (optionnel)</Label>
+              <Textarea
+                value={cancelReason.detail}
+                onChange={(e) => setCancelReason({ ...cancelReason, detail: e.target.value })}
+                rows={3}
+              />
+            </div>
+            <Button onClick={confirmCancel} disabled={!cancelReason.category} className="w-full">
+              Confirmer l'annulation
+            </Button>
+          </div>
+        </DialogContent>
+      </Dialog>
+
+      <Dialog open={assignDialog.open} onOpenChange={(open) => setAssignDialog({ open, orderId: null })}>
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>Assigner un livreur</DialogTitle>
+          </DialogHeader>
+          <div className="space-y-4">
+            <div>
+              <Label>Livreur</Label>
+              <Select value={selectedCourier} onValueChange={setSelectedCourier}>
+                <SelectTrigger>
+                  <SelectValue placeholder="Sélectionner un livreur" />
+                </SelectTrigger>
+                <SelectContent>
+                  {couriers.map((courier: any) => (
+                    <SelectItem key={courier.id} value={courier.id}>
+                      {courier.users.full_name} ({courier.users.whatsapp_number})
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            </div>
+            <Button onClick={confirmAssignCourier} disabled={!selectedCourier} className="w-full">
+              Assigner et notifier
+            </Button>
+          </div>
+        </DialogContent>
+      </Dialog>
+      </div>
+    </div>
+  );
+}

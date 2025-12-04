@@ -1,0 +1,128 @@
+'use client';
+
+import { useEffect, useState } from 'react';
+import { useRouter } from 'next/navigation';
+import { supabase, Order } from '@/lib/supabase';
+import { Button } from '@/components/ui/button';
+import { OrderCard } from '@/components/admin/OrderCard';
+import { LogOut, RefreshCw } from 'lucide-react';
+import { CaisseSidebar } from '@/components/CaisseSidebar';
+
+export default function CaissePage() {
+  const router = useRouter();
+  const [user, setUser] = useState<any>(null);
+  const [orders, setOrders] = useState<Order[]>([]);
+  const [loading, setLoading] = useState(true);
+
+  useEffect(() => {
+    const storedUser = localStorage.getItem('suja-user');
+    if (!storedUser) {
+      router.push('/login');
+      return;
+    }
+
+    const userData = JSON.parse(storedUser);
+    if (userData.role !== 'CAISSE') {
+      router.push('/login');
+      return;
+    }
+
+    setUser(userData);
+    fetchOrders();
+
+    const interval = setInterval(fetchOrders, 10000);
+    return () => clearInterval(interval);
+  }, [router]);
+
+  const fetchOrders = async () => {
+    const { data } = await supabase
+      .from('orders')
+      .select('*')
+      .in('status', ['EN_ATTENTE', 'EN_PREPARATION', 'PRET_A_ENVOYER'])
+      .order('created_at', { ascending: false });
+
+    if (data) setOrders(data);
+    setLoading(false);
+  };
+
+  const handleStatusChange = async (orderId: string, newStatus: Order['status']) => {
+    const order = orders.find((o) => o.id === orderId);
+    if (!order) return;
+
+    await supabase
+      .from('orders')
+      .update({ status: newStatus, updated_at: new Date().toISOString() })
+      .eq('id', orderId);
+
+    await supabase.from('status_logs').insert({
+      order_id: orderId,
+      from_status: order.status,
+      to_status: newStatus,
+      changed_by_user_id: user?.id,
+    });
+
+    fetchOrders();
+  };
+
+  const handleLogout = () => {
+    localStorage.removeItem('suja-user');
+    router.push('/');
+  };
+
+  if (!user) return null;
+
+  return (
+    <div className="flex h-screen">
+      <CaisseSidebar />
+      <div className="flex-1 flex flex-col overflow-hidden">
+        <header className="bg-card border-b border-border">
+        <div className="container mx-auto px-4 py-4">
+          <div className="flex items-center justify-between">
+            <div>
+              <h1 className="text-2xl font-display text-primary">
+                Caisse - Commandes en cours
+              </h1>
+              <p className="text-sm text-muted-foreground">
+                {user.full_name}
+              </p>
+            </div>
+            <div className="flex gap-2">
+              <Button variant="outline" size="sm" onClick={fetchOrders}>
+                <RefreshCw className="h-4 w-4" />
+              </Button>
+              <Button variant="outline" onClick={handleLogout} className="gap-2">
+                <LogOut className="h-4 w-4" />
+                Déconnexion
+              </Button>
+            </div>
+          </div>
+        </div>
+      </header>
+
+        <main className="flex-1 overflow-auto">
+          <div className="container mx-auto px-4 py-8">
+        {loading ? (
+          <p className="text-center text-muted-foreground">Chargement...</p>
+        ) : orders.length === 0 ? (
+          <div className="text-center py-12">
+            <p className="text-muted-foreground">Aucune commande en cours</p>
+          </div>
+        ) : (
+          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
+            {orders.map((order) => (
+              <OrderCard
+                key={order.id}
+                order={order}
+                onStatusChange={handleStatusChange}
+                onAssignCourier={() => {}}
+                onCancel={() => {}}
+              />
+            ))}
+          </div>
+        )}
+          </div>
+        </main>
+      </div>
+    </div>
+  );
+}

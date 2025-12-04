@@ -1,0 +1,132 @@
+@import url('https://fonts.googleapis.com/css2?family=Playfair+Display:wght@600;700&family=Inter:wght@400;500;600&display=swap');
+
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+@layer base {
+  :root {
+    --background: 24 15% 5%;
+    --foreground: 36 24% 96%;
+    --card: 24 12% 8%;
+    --card-foreground: 36 24% 96%;
+    --popover: 24 12% 8%;
+    --popover-foreground: 36 24% 96%;
+    --primary: 41 38% 57%;
+    --primary-foreground: 24 15% 5%;
+    --secondary: 24 12% 12%;
+    --secondary-foreground: 36 24% 96%;
+    --muted: 24 10% 15%;
+    --muted-foreground: 36 10% 65%;
+    --accent: 12 45% 50%;
+    --accent-foreground: 36 24% 96%;
+    --destructive: 0 84.2% 60.2%;
+    --destructive-foreground: 0 0% 98%;
+    --border: 24 10% 18%;
+    --input: 24 10% 18%;
+    --ring: 41 38% 57%;
+    --radius: 0.5rem;
+  }
+}
+
+@layer base {
+  * {
+    @apply border-border;
+  }
+
+  body {
+    @apply bg-background text-foreground font-body antialiased;
+    font-feature-settings: "rlig" 1, "calt" 1;
+  }
+
+  h1, h2, h3, h4, h5, h6 {
+    @apply font-display;
+  }
+
+  [dir="rtl"] {
+    direction: rtl;
+  }
+}
+
+@layer utilities {
+  .text-balance {
+    text-wrap: balance;
+  }
+
+  .animate-fade-in {
+    animation: fadeIn 0.6s ease-in-out;
+  }
+
+  .animate-slide-up {
+    animation: slideUp 0.8s ease-out;
+  }
+
+  @keyframes fadeIn {
+    from {
+      opacity: 0;
+    }
+    to {
+      opacity: 1;
+    }
+  }
+
+  @keyframes slideUp {
+    from {
+      opacity: 0;
+      transform: translateY(30px);
+    }
+    to {
+      opacity: 1;
+      transform: translateY(0);
+    }
+  }
+
+  @keyframes slideIn {
+    from {
+      opacity: 0;
+      transform: translateX(100%);
+    }
+    to {
+      opacity: 1;
+      transform: translateX(0);
+    }
+  }
+
+  @keyframes slideOut {
+    from {
+      opacity: 1;
+      transform: translateX(0);
+    }
+    to {
+      opacity: 0;
+      transform: translateX(100%);
+    }
+  }
+}
+
+.gold-gradient {
+  background: linear-gradient(135deg, #C6A55B 0%, #E8D4A0 100%);
+}
+
+.dark-wood-bg {
+  background-color: #0E0B08;
+  background-image:
+    radial-gradient(at 40% 20%, rgba(198, 165, 91, 0.1) 0px, transparent 50%),
+    radial-gradient(at 80% 80%, rgba(182, 70, 43, 0.08) 0px, transparent 50%);
+}
+
+.scrollbar-hide {
+  -ms-overflow-style: none;
+  scrollbar-width: none;
+}
+
+.scrollbar-hide::-webkit-scrollbar {
+  display: none;
+}
+
+@media (max-width: 640px) {
+  .container {
+    padding-left: 1rem;
+    padding-right: 1rem;
+  }
+}

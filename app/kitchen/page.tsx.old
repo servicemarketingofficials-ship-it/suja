@@ -1,0 +1,225 @@
+'use client';
+
+import { useEffect, useState } from 'react';
+import { useRouter } from 'next/navigation';
+import { supabase, Order, OrderItem, Product } from '@/lib/supabase';
+import { Button } from '@/components/ui/button';
+import { Card, CardContent } from '@/components/ui/card';
+import { Badge } from '@/components/ui/badge';
+import { LogOut, RefreshCw, Printer, Clock } from 'lucide-react';
+import { getTimeSince } from '@/lib/utils/time';
+import { generateKitchenTicketMessage } from '@/lib/utils/whatsapp';
+
+type OrderWithItems = Order & {
+  items: Array<OrderItem & { products: Product }>;
+};
+
+export default function KitchenPage() {
+  const router = useRouter();
+  const [user, setUser] = useState<any>(null);
+  const [orders, setOrders] = useState<OrderWithItems[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [lastOrderCount, setLastOrderCount] = useState(0);
+
+  useEffect(() => {
+    const storedUser = localStorage.getItem('suja-user');
+    if (!storedUser) {
+      router.push('/login');
+      return;
+    }
+
+    const userData = JSON.parse(storedUser);
+    if (userData.role !== 'KITCHEN') {
+      router.push('/login');
+      return;
+    }
+
+    setUser(userData);
+    fetchOrders();
+
+    const interval = setInterval(fetchOrders, 5000);
+    return () => clearInterval(interval);
+  }, [router]);
+
+  const fetchOrders = async () => {
+    const { data } = await supabase
+      .from('orders')
+      .select(`
+        *,
+        order_items (
+          *,
+          products (*)
+        )
+      `)
+      .in('status', ['EN_PREPARATION', 'PRET_A_ENVOYER'])
+      .order('created_at', { ascending: true });
+
+    if (data) {
+      const ordersWithItems = data.map((order: any) => ({
+        ...order,
+        items: order.order_items,
+      }));
+
+      if (ordersWithItems.length > lastOrderCount) {
+        playNotificationSound();
+      }
+
+      setOrders(ordersWithItems);
+      setLastOrderCount(ordersWithItems.length);
+    }
+    setLoading(false);
+  };
+
+  const playNotificationSound = () => {
+    const audio = new Audio('/notification.mp3');
+    audio.play().catch(() => {});
+  };
+
+  const handleMarkReady = async (orderId: string) => {
+    await supabase
+      .from('orders')
+      .update({ status: 'PRET_A_ENVOYER', updated_at: new Date().toISOString() })
+      .eq('id', orderId);
+
+    await supabase.from('status_logs').insert({
+      order_id: orderId,
+      from_status: 'EN_PREPARATION',
+      to_status: 'PRET_A_ENVOYER',
+      changed_by_user_id: user?.id,
+      note: 'Prêt pour livraison',
+    });
+
+    fetchOrders();
+  };
+
+  const handlePrint = (order: OrderWithItems) => {
+    const message = generateKitchenTicketMessage(
+      order,
+      order.items.map((i) => ({ product: i.products, quantity: i.quantity }))
+    );
+
+    const printWindow = window.open('', '', 'width=300,height=600');
+    if (printWindow) {
+      printWindow.document.write(`
+        <html>
+          <head>
+            <title>Commande ${order.order_number}</title>
+            <style>
+              body { font-family: monospace; white-space: pre-wrap; padding: 20px; }
+              @media print {
+                body { padding: 0; }
+              }
+            </style>
+          </head>
+          <body>${message}</body>
+        </html>
+      `);
+      printWindow.document.close();
+      printWindow.print();
+    }
+  };
+
+  const handleLogout = () => {
+    localStorage.removeItem('suja-user');
+    router.push('/');
+  };
+
+  if (!user) return null;
+
+  return (
+    <div className="min-h-screen dark-wood-bg">
+      <header className="bg-card border-b border-border sticky top-0 z-10">
+        <div className="container mx-auto px-4 py-4">
+          <div className="flex items-center justify-between">
+            <div>
+              <h1 className="text-2xl font-display text-primary">
+                Cuisine - Commandes à préparer
+              </h1>
+              <p className="text-sm text-muted-foreground">
+                {user.full_name}
+              </p>
+            </div>
+            <div className="flex gap-2">
+              <Button variant="outline" size="sm" onClick={fetchOrders}>
+                <RefreshCw className="h-4 w-4" />
+              </Button>
+              <Button variant="outline" onClick={handleLogout} className="gap-2">
+                <LogOut className="h-4 w-4" />
+                Déconnexion
+              </Button>
+            </div>
+          </div>
+        </div>
+      </header>
+
+      <main className="container mx-auto px-4 py-8">
+        {loading ? (
+          <p className="text-center text-muted-foreground">Chargement...</p>
+        ) : orders.length === 0 ? (
+          <div className="text-center py-12">
+            <p className="text-xl text-muted-foreground">✅ Aucune commande en attente</p>
+          </div>
+        ) : (
+          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
+            {orders.map((order) => (
+              <Card key={order.id} className="overflow-hidden">
+                <div className={`h-2 ${order.status === 'PRET_A_ENVOYER' ? 'bg-green-500' : 'bg-blue-500'}`} />
+                <CardContent className="p-6 space-y-4">
+                  <div className="flex items-start justify-between">
+                    <div>
+                      <h3 className="font-bold text-2xl">#{order.order_number}</h3>
+                      <div className="flex items-center gap-2 text-sm text-muted-foreground mt-1">
+                        <Clock className="h-4 w-4" />
+                        {getTimeSince(order.created_at)}
+                      </div>
+                    </div>
+                    <Badge variant={order.delivery_type === 'delivery' ? 'default' : 'outline'}>
+                      {order.delivery_type === 'delivery' ? '🚗' : '🏪'}
+                    </Badge>
+                  </div>
+
+                  <div className="space-y-2 border-t pt-4">
+                    {order.items.map((item) => (
+                      <div key={item.id} className="flex justify-between text-lg">
+                        <span className="font-semibold">{item.quantity}×</span>
+                        <span className="flex-1 mx-3">{item.products.name_json.fr}</span>
+                      </div>
+                    ))}
+                  </div>
+
+                  {order.notes && (
+                    <div className="bg-yellow-50 dark:bg-yellow-900/20 p-3 rounded border-l-4 border-yellow-500">
+                      <p className="text-sm font-semibold">📝 Notes:</p>
+                      <p className="text-sm">{order.notes}</p>
+                    </div>
+                  )}
+
+                  <div className="flex gap-2 pt-4">
+                    <Button
+                      variant="outline"
+                      size="sm"
+                      onClick={() => handlePrint(order)}
+                      className="flex-1"
+                    >
+                      <Printer className="h-4 w-4 mr-2" />
+                      Imprimer
+                    </Button>
+                    {order.status === 'EN_PREPARATION' && (
+                      <Button
+                        onClick={() => handleMarkReady(order.id)}
+                        className="flex-1"
+                        size="sm"
+                      >
+                        ✓ Prêt
+                      </Button>
+                    )}
+                  </div>
+                </CardContent>
+              </Card>
+            ))}
+          </div>
+        )}
+      </main>
+    </div>
+  );
+}

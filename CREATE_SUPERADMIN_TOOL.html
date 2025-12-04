@@ -1,0 +1,149 @@
+<!DOCTYPE html>
+<html lang="nl">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>SuperAdmin Aanmaken</title>
+    <style>
+        body {
+            font-family: system-ui, -apple-system, sans-serif;
+            max-width: 600px;
+            margin: 50px auto;
+            padding: 20px;
+            background: #f5f5f5;
+        }
+        .container {
+            background: white;
+            padding: 30px;
+            border-radius: 8px;
+            box-shadow: 0 2px 10px rgba(0,0,0,0.1);
+        }
+        h1 {
+            color: #333;
+            margin-bottom: 10px;
+        }
+        .info {
+            background: #e3f2fd;
+            padding: 15px;
+            border-radius: 4px;
+            margin: 20px 0;
+        }
+        button {
+            background: #2563eb;
+            color: white;
+            border: none;
+            padding: 12px 24px;
+            border-radius: 4px;
+            font-size: 16px;
+            cursor: pointer;
+            width: 100%;
+        }
+        button:hover {
+            background: #1d4ed8;
+        }
+        button:disabled {
+            background: #9ca3af;
+            cursor: not-allowed;
+        }
+        .result {
+            margin-top: 20px;
+            padding: 15px;
+            border-radius: 4px;
+        }
+        .success {
+            background: #d1fae5;
+            color: #065f46;
+        }
+        .error {
+            background: #fee2e2;
+            color: #991b1b;
+        }
+        .loading {
+            text-align: center;
+            padding: 20px;
+        }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <h1>🔐 SuperAdmin Aanmaken</h1>
+        <p>Klik op de knop hieronder om de SuperAdmin gebruiker aan te maken.</p>
+
+        <div class="info">
+            <strong>Inloggegevens:</strong><br>
+            📧 Email: <code>superadmin@suja.com</code><br>
+            🔑 Wachtwoord: <code>SuperAdmin2024!</code>
+        </div>
+
+        <button id="createBtn" onclick="createSuperAdmin()">
+            SuperAdmin Aanmaken
+        </button>
+
+        <div id="result"></div>
+    </div>
+
+    <script>
+        // VERVANG DIT MET JE SUPABASE URL
+        const SUPABASE_URL = 'YOUR_SUPABASE_URL_HERE';
+
+        async function createSuperAdmin() {
+            const btn = document.getElementById('createBtn');
+            const resultDiv = document.getElementById('result');
+
+            // Check if URL is configured
+            if (SUPABASE_URL === 'YOUR_SUPABASE_URL_HERE') {
+                resultDiv.innerHTML = '<div class="result error">⚠️ Configureer eerst je SUPABASE_URL in dit bestand!</div>';
+                return;
+            }
+
+            btn.disabled = true;
+            resultDiv.innerHTML = '<div class="loading">⏳ SuperAdmin wordt aangemaakt...</div>';
+
+            try {
+                const response = await fetch(`${SUPABASE_URL}/functions/v1/create-superadmin`, {
+                    method: 'POST',
+                    headers: {
+                        'Content-Type': 'application/json',
+                    },
+                });
+
+                const data = await response.json();
+
+                if (response.ok && data.success) {
+                    resultDiv.innerHTML = `
+                        <div class="result success">
+                            <strong>✅ SuperAdmin Succesvol Aangemaakt!</strong><br><br>
+                            📧 Email: superadmin@suja.com<br>
+                            🔑 Wachtwoord: SuperAdmin2024!<br>
+                            👤 ID: ${data.user.id}<br><br>
+                            <strong>Je kunt nu inloggen op /login</strong>
+                        </div>
+                    `;
+                } else {
+                    throw new Error(data.error || 'Onbekende fout');
+                }
+            } catch (error) {
+                resultDiv.innerHTML = `
+                    <div class="result error">
+                        <strong>❌ Fout opgetreden:</strong><br>
+                        ${error.message}<br><br>
+                        Mogelijke oorzaken:<br>
+                        • User bestaat al in auth.users<br>
+                        • Verkeerde SUPABASE_URL<br>
+                        • Edge Function niet correct deployed<br><br>
+                        <strong>Alternatief: Gebruik Supabase Dashboard</strong><br>
+                        1. Ga naar Authentication → Users<br>
+                        2. Klik "Add user" → "Create new user"<br>
+                        3. Email: superadmin@suja.com<br>
+                        4. Password: SuperAdmin2024!<br>
+                        5. ✅ Auto Confirm User<br>
+                        6. Klik "Create user"
+                    </div>
+                `;
+            } finally {
+                btn.disabled = false;
+            }
+        }
+    </script>
+</body>
+</html>
